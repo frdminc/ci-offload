@@ -46,12 +46,24 @@ fi
 
 local_base=refs/heads/ci/base
 remote_base=refs/remotes/"$remote"/ci/base
+# GITHUB_CI_BASE_POLICY chooses between two existing ci/base refs:
+#   keep-local-if-ahead (default): use the remote-tracking ci/base only when the local one is an ancestor of it,
+#                                  so a local branch that is ahead or has diverged is kept.
+#   prefer-remote:                 use the remote-tracking ci/base whenever it exists, even if local is ahead.
+base_policy="${GITHUB_CI_BASE_POLICY:-keep-local-if-ahead}"
+case "$base_policy" in
+  keep-local-if-ahead | prefer-remote) ;;
+  *)
+    echo "github-ci-run: GITHUB_CI_BASE_POLICY must be keep-local-if-ahead or prefer-remote, not '$base_policy'" >&2
+    exit 2
+    ;;
+esac
 if git show-ref --verify --quiet "$local_base"; then
   base_ref=$local_base
   # A fetch advances the tracking ref even when ci/base is checked out
   # elsewhere. Use its newer workflow without touching that worktree.
   if git show-ref --verify --quiet "$remote_base" &&
-     git merge-base --is-ancestor "$local_base" "$remote_base"; then
+     { [ "$base_policy" = prefer-remote ] || git merge-base --is-ancestor "$local_base" "$remote_base"; }; then
     base_ref=$remote_base
   fi
 elif git show-ref --verify --quiet "$remote_base"; then
