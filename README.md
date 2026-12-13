@@ -49,10 +49,11 @@ repository, workflow or job with no row is refused. The wire contract is named `
 - **`github-ci-run` is portable between macOS and Linux.** The `sudo-secretspec` copy it started from needed Homebrew's
   `gsed`/`ggrep`/`timeout`; it now uses plain `sed`/`grep` and a `run_timeout` helper that falls back to `gtimeout`, then to
   no limit with a warning (the portability fixes proposed in `ShizukuTendCF#44`). It needs `git`, `gh` and `bash`.
-- **`github-ci-run` has one canonical ref rule**, taken from the `sudo-secretspec` copy: use the remote-tracking
-  `ci/base` only when the local `ci/base` is an ancestor of it; keep a local branch that is ahead or has diverged. The
-  `djbclark-ade` copy behaves differently when the local branch is ahead of the remote (it picks the remote). A consumer
-  switching to this script gets the `sudo-secretspec` behaviour. The test in `tests/test_github_ci_run.py` pins it.
+- **`github-ci-run` picks `ci/base` by an explicit policy**, `GITHUB_CI_BASE_POLICY`. The default, `keep-local-if-ahead`,
+  is the `sudo-secretspec` rule: use the remote-tracking `ci/base` only when the local `ci/base` is an ancestor of it, and keep a
+  local branch that is ahead or has diverged. `prefer-remote` is the `djbclark-ade` copy's rule: use the remote-tracking
+  `ci/base` whenever it exists, even if local is ahead. Any other value exits 2. `tests/test_github_ci_run.py` pins both.
+  The `djbclark-ade` copy also prints a warning when local is behind; this script does not.
 - The `djbclark-ade` tests that drive its own `bin/load-watch` and `gui-hog` modules, and its private `bgrun` contract
   test, stay in that repository.
 - Hosted-runner behaviour (WarpBuild SKUs and rates) is a snapshot dated 2026-12-01 in `config/ci-capacity.toml`;

@@ -23,16 +23,33 @@ def _selection_block() -> str:
     return text[start:end]
 
 
-@pytest.mark.parametrize("local,remote,expected", [
-    ("old", "new", REMOTE_REF),    # local behind: take the fetched remote
-    ("new", "old", LOCAL_REF),     # local ahead: keep local
-    ("new", "new", REMOTE_REF),    # equal: local is an ancestor of remote, so remote
-    (None, "new", REMOTE_REF),
-    ("new", None, LOCAL_REF),
-    ("diverged", "new", LOCAL_REF),  # diverged: keep local, never silently drop its commits
-    (None, None, None),
+def _env(policy):
+    import os
+    env = {k: v for k, v in os.environ.items() if k != "GITHUB_CI_BASE_POLICY"}
+    if policy is not None:
+        env["GITHUB_CI_BASE_POLICY"] = policy
+    return env
+
+
+@pytest.mark.parametrize("policy,local,remote,expected", [
+    # Default policy (keep-local-if-ahead; also the behaviour when the variable is unset).
+    (None, "old", "new", REMOTE_REF),    # local behind: take the fetched remote
+    (None, "new", "old", LOCAL_REF),     # local ahead: keep local
+    (None, "new", "new", REMOTE_REF),    # equal: local is an ancestor of remote, so remote
+    (None, None, "new", REMOTE_REF),
+    (None, "new", None, LOCAL_REF),
+    (None, "diverged", "new", LOCAL_REF),  # diverged: keep local, never silently drop its commits
+    (None, None, None, None),
+    ("keep-local-if-ahead", "new", "old", LOCAL_REF),
+    # prefer-remote (what the djbclark-ade copy does): the remote wins whenever it exists.
+    ("prefer-remote", "old", "new", REMOTE_REF),
+    ("prefer-remote", "new", "old", REMOTE_REF),
+    ("prefer-remote", "diverged", "new", REMOTE_REF),
+    ("prefer-remote", "new", None, LOCAL_REF),
+    ("prefer-remote", None, "new", REMOTE_REF),
+    ("prefer-remote", None, None, None),
 ])
-def test_base_ref_selection(tmp_path, local, remote, expected):
+def test_base_ref_selection(tmp_path, policy, local, remote, expected):
     def git(*args):
         return subprocess.run(["git", "-C", str(tmp_path), *args], check=True,
                               capture_output=True, text=True).stdout.strip()
@@ -54,7 +71,7 @@ def test_base_ref_selection(tmp_path, local, remote, expected):
         git("update-ref", REMOTE_REF, commits[remote])
     result = subprocess.run(
         ["bash", "-c", 'set -euo pipefail\nremote=fork\n' + _selection_block() + '\nprintf "%s\\n" "$base_ref"'],
-        cwd=tmp_path, capture_output=True, text=True, timeout=10,
+        cwd=tmp_path, capture_output=True, text=True, timeout=10, env=_env(policy),
     )
     if expected is None:
         assert result.returncode == 2
@@ -94,3 +111,12 @@ def test_run_timeout_degrades_without_timeout_binary():
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "ran"
     assert "running without a time limit" in result.stderr
+
+
+def test_unknown_base_policy_is_rejected(tmp_path):
+    result = subprocess.run(
+        ["bash", "-c", 'set -euo pipefail\nremote=fork\n' + _selection_block()],
+        cwd=tmp_path, capture_output=True, text=True, timeout=10, env=_env("remote-wins"),
+    )
+    assert result.returncode == 2
+    assert "GITHUB_CI_BASE_POLICY must be keep-local-if-ahead or prefer-remote" in result.stderr
