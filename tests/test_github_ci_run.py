@@ -62,3 +62,35 @@ def test_base_ref_selection(tmp_path, local, remote, expected):
     else:
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == expected
+
+
+def test_script_uses_no_gnu_prefixed_tools():
+    """macOS-only names (gsed, ggrep, ...) break the script on Linux; gtimeout appears only as a fallback."""
+    import re
+    text = SCRIPT.read_text()
+    assert not re.search(r"\bg(sed|grep|mktemp|tr|date|stat|awk)\b", text)
+    assert [m for m in re.findall(r"\bgtimeout\b", text)] and "for _t in timeout gtimeout" in text
+
+
+@pytest.mark.parametrize("ref,slug", [
+    ("feat/foo:bar", "feat-foo-bar"),
+    ("refs/heads//weird  name!", "refs-heads-weird-name"),
+    ("v1.2.3", "v1.2.3"),
+])
+def test_slug_pipeline_is_portable_sed(ref, slug):
+    line = next(l for l in SCRIPT.read_text().splitlines() if l.startswith("slug="))
+    result = subprocess.run(["bash", "-c", f'ref={ref!r}\n{line}\nprintf "%s" "$slug"'],
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == slug
+
+
+def test_run_timeout_degrades_without_timeout_binary():
+    text = SCRIPT.read_text()
+    start = text.index("# run_timeout SECS")
+    end = text.index("\nwait=1")
+    result = subprocess.run(["bash", "-c", "PATH=/nonexistent\n" + text[start:end] + '\nrun_timeout 5 echo ran'],
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ran"
+    assert "running without a time limit" in result.stderr

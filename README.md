@@ -46,6 +46,9 @@ repository, workflow or job with no row is refused. The wire contract is named `
   so the current consumers keep working: the `ade-ci-fallback-dispatch/v1` contract name, the `ADE_APPROVAL_GATE_*`
   environment variables and the `approval-gate` binary. Renaming them is a coordinated change for later.
 - `app-savings` reads a `gui-hog` history from ADE and needs ADE installed. Everything else is standalone.
+- **`github-ci-run` is portable between macOS and Linux.** The `sudo-secretspec` copy it started from needed Homebrew's
+  `gsed`/`ggrep`/`timeout`; it now uses plain `sed`/`grep` and a `run_timeout` helper that falls back to `gtimeout`, then to
+  no limit with a warning (the portability fixes proposed in `ShizukuTendCF#44`). It needs `git`, `gh` and `bash`.
 - **`github-ci-run` has one canonical ref rule**, taken from the `sudo-secretspec` copy: use the remote-tracking
   `ci/base` only when the local `ci/base` is an ancestor of it; keep a local branch that is ahead or has diverged. The
   `djbclark-ade` copy behaves differently when the local branch is ahead of the remote (it picks the remote). A consumer
