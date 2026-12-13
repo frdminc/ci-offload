@@ -59,6 +59,18 @@ repository, workflow or job with no row is refused. The wire contract is named `
 - Hosted-runner behaviour (WarpBuild SKUs and rates) is a snapshot dated 2026-12-01 in `config/ci-capacity.toml`;
   re-check the rates before relying on the budget arithmetic.
 
+## Provenance and credits
+
+| Part | Comes from |
+|---|---|
+| `scripts/github-ci-run` | The `frdminc/sudo-secretspec` copy (anchoring to the script's own repo, the `ci/base` ancestor check). |
+| Portable `sed`/`grep` and `run_timeout` in `github-ci-run` | The approach proposed in [`frdminc/ShizukuTendCF#44`](https://github.com/frdminc/ShizukuTendCF/pull/44) ("github-ci-run: portable sed and timeout (macOS + Linux)"), re-applied here to the `sudo-secretspec` copy. That PR is credited, not merged or superseded: the ShizukuPlus project keeps its existing publisher for its cutover and may evaluate this repository separately later. |
+| `ci/base` selection rule `prefer-remote` | The `frdminc/djbclark-ade` copy of `github-ci-run`. |
+| `bin/ci_capacity_fallback.py`, `config/ci-capacity.toml`, capacity tests | `frdminc/djbclark-ade`, extracted without behaviour changes (see Known limits). |
+
+Not supported yet, and not promised: trusted workflow selection, immutable run refs, and status reporting to a self-hosted
+CI. Those are the criteria the ShizukuPlus lead named for a later evaluation.
+
 ## License
 
 Apache-2.0 (see `LICENSE`), REUSE-compliant. Copyright 2026 Freedom Included / Daniel Joseph Barnhart Clark. Both tools
