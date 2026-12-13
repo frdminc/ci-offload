@@ -9,6 +9,20 @@
 # upstream workflows do not fire on the ci/run/** push.
 set -euo pipefail
 
+# run_timeout SECS CMD...: GNU timeout, else coreutils' gtimeout (macOS + Homebrew), else no limit.
+timeout_bin=
+for _t in timeout gtimeout; do
+  if command -v "$_t" >/dev/null 2>&1; then timeout_bin=$_t; break; fi
+done
+if [ -z "$timeout_bin" ]; then
+  echo "github-ci-run: no timeout/gtimeout found (brew install coreutils); running without a time limit" >&2
+fi
+run_timeout() {
+  local secs=$1
+  shift
+  if [ -n "$timeout_bin" ]; then "$timeout_bin" "$secs" "$@"; else "$@"; fi
+}
+
 wait=1
 if [ "${1:-}" = "--no-wait" ]; then wait=0; shift; fi
 ref="${1:-HEAD}"
@@ -51,7 +65,7 @@ base_ref=$(git rev-parse --verify "$base_ref^{commit}")
 
 target_sha=$(git rev-parse --verify "$ref^{commit}")
 short=$(git rev-parse --short=8 "$target_sha")
-slug=$(echo "$ref" | tr '/:' '--' | tr -c 'A-Za-z0-9._-' '-' | gsed 's/-\+/-/g; s/^-//; s/-$//')
+slug=$(echo "$ref" | tr '/:' '--' | tr -c 'A-Za-z0-9._-' '-' | sed 's/--*/-/g; s/^-//; s/-$//')
 [ -n "$slug" ] || slug=head
 run_branch="ci/run/${slug}-${short}"
 
@@ -76,7 +90,7 @@ for path in "${overlay_paths[@]}"; do
     overlay_git show "$base_ref:$path" > "$GIT_WORK_TREE/$path"
   fi
 done
-if overlay_git ls-tree -r --name-only "$base_ref" | ggrep -q '^scripts/ci/'; then
+if overlay_git ls-tree -r --name-only "$base_ref" | grep -q '^scripts/ci/'; then
   overlay_git archive "$base_ref" -- scripts/ci | tar -x -C "$GIT_WORK_TREE"
 fi
 
@@ -166,22 +180,22 @@ commit=$(git commit-tree "$tree" -p "$target_sha" -m "$msg")
 unset GIT_INDEX_FILE GIT_WORK_TREE
 
 echo "overlay $commit for $target_sha -> $remote $run_branch"
-timeout 600 git push --force "$remote" "$commit:refs/heads/$run_branch"
+run_timeout 600 git push --force "$remote" "$commit:refs/heads/$run_branch"
 
-echo "pushed https://github.com/$(git -C "$top" remote get-url "$remote" | gsed -E 's#.*github.com[:/]##; s#\.git$##')/tree/$run_branch"
+echo "pushed https://github.com/$(git -C "$top" remote get-url "$remote" | sed -E 's#.*github.com[:/]##; s#\.git$##')/tree/$run_branch"
 
 if [ "$wait" = 0 ]; then
   exit 0
 fi
 
 # Watch the newest run on that branch (up to ~40 min in 8-min chunks externally).
-repo=$(git -C "$top" remote get-url "$remote" | gsed -E 's#.*github.com[:/]##; s#\.git$##')
+repo=$(git -C "$top" remote get-url "$remote" | sed -E 's#.*github.com[:/]##; s#\.git$##')
 # Give Actions a moment to register the push.
 sleep 5
-run_id=$(timeout 60 gh run list -R "$repo" --branch "$run_branch" --limit 1 --json databaseId -q '.[0].databaseId')
+run_id=$(run_timeout 60 gh run list -R "$repo" --branch "$run_branch" --limit 1 --json databaseId -q '.[0].databaseId')
 if [ -z "$run_id" ] || [ "$run_id" = null ]; then
   echo "github-ci-run: no run found yet for $run_branch" >&2
   exit 1
 fi
 echo "watching run $run_id"
-timeout 480 gh run watch "$run_id" -R "$repo" --exit-status
+run_timeout 480 gh run watch "$run_id" -R "$repo" --exit-status
