@@ -120,3 +120,32 @@ def test_unknown_base_policy_is_rejected(tmp_path):
     )
     assert result.returncode == 2
     assert "GITHUB_CI_BASE_POLICY must be keep-local-if-ahead or prefer-remote" in result.stderr
+
+
+def _neutralise_block() -> str:
+    text = SCRIPT.read_text()
+    start = text.index('mkdir -p "$GIT_WORK_TREE/.github/workflows"')
+    end = text.index("PYN\n)\n", text.index("<<'PYN'")) + len("PYN\n)\n")
+    return text[start:end]
+
+
+def test_workflow_neutralisation_borrows_pyyaml_through_uv():
+    block = _neutralise_block()
+    assert "uv run --quiet --no-project --with pyyaml python3" in block
+    assert block.index("import yaml") < block.index("uv run")
+
+
+def test_workflow_neutralisation_deletes_push_workflows_and_keeps_others(tmp_path):
+    import shutil
+    if subprocess.run(["python3", "-c", "import yaml"], capture_output=True).returncode != 0 and not shutil.which("uv"):
+        pytest.skip("needs PyYAML or uv")
+    wf = tmp_path / ".github/workflows"
+    wf.mkdir(parents=True)
+    (wf / "linux-ci.yml").write_text("on: push\njobs: {}\n")
+    (wf / "fires.yml").write_text("on: push\njobs: {}\n")  # would fire on a ci/run/** push: deleted
+    (wf / "main-only.yml").write_text("on:\n  push:\n    branches: [main]\njobs: {}\n")  # filter excludes ci/run/**
+    (wf / "manual.yml").write_text("on: workflow_dispatch\njobs: {}\n")
+    result = subprocess.run(["bash", "-c", f'set -euo pipefail\nGIT_WORK_TREE={tmp_path}\n' + _neutralise_block()],
+                            capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr
+    assert sorted(p.name for p in wf.iterdir()) == ["linux-ci.yml", "main-only.yml", "manual.yml"]
